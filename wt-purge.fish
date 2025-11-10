@@ -6,90 +6,69 @@ function wt-purge
         return 0
     end
     
-    echo "⚠️  WARNING: This will scan ALL repos in $worktrees_base"
-    echo "   prune git worktree registrations, and delete orphaned directories."
+    echo "⚠️  WARNING: This will DELETE ALL repo directories in $worktrees_base"
+    echo "   This will remove EVERYTHING and cannot be undone!"
     echo ""
     
-    # First, try to prune all repos
-    echo "Step 1: Pruning git worktree registrations..."
-    set possible_repo_locations ~/Ethereum/clients ~/Projects ~
-    
-    for repo_dir in $worktrees_base/*
-        if not test -d $repo_dir
-            continue
-        end
-        
-        set repo_name (basename $repo_dir)
-        
-        # Try to find the main repo
-        for location in $possible_repo_locations
-            if test -d $location/$repo_name/.git
-                echo "  Pruning $repo_name..."
-                git -C $location/$repo_name worktree prune -v
-                break
-            end
+    # List all repo directories
+    set repo_dirs
+    for dir in $worktrees_base/*
+        if test -d $dir
+            set repo_dirs $repo_dirs $dir
         end
     end
     
-    echo ""
-    echo "Step 2: Finding orphaned directories..."
-    
-    set all_orphaned
-    set repo_count 0
-    
-    # Scan each repo directory for orphaned dirs
-    for repo_dir in $worktrees_base/*
-        if not test -d $repo_dir
-            continue
-        end
-        
-        set repo_name (basename $repo_dir)
-        set repo_count (math $repo_count + 1)
-        
-        # Find the main repo to check valid worktrees
-        set valid_worktrees
-        for location in $possible_repo_locations
-            if test -d $location/$repo_name/.git
-                set valid_worktrees (git -C $location/$repo_name worktree list | awk '{print $1}')
-                break
-            end
-        end
-        
-        # Find orphaned dirs
-        for dir in $repo_dir/*
-            if test -d $dir
-                if test (count $valid_worktrees) -eq 0
-                    # Couldn't find main repo, consider all orphaned
-                    set all_orphaned $all_orphaned $dir
-                else if not contains $dir $valid_worktrees
-                    set all_orphaned $all_orphaned $dir
-                end
-            end
-        end
-    end
-    
-    if test (count $all_orphaned) -eq 0
-        echo "No orphaned directories found!"
+    if test (count $repo_dirs) -eq 0
+        echo "No repo directories found in $worktrees_base"
         return 0
     end
     
-    echo ""
-    echo "Found "(count $all_orphaned)" orphaned directories across $repo_count repos:"
-    for dir in $all_orphaned
-        echo "  - $dir"
+    echo "Found "(count $repo_dirs)" repo directories:"
+    for dir in $repo_dirs
+        if test -d $dir
+            set branch_count (ls -1 $dir 2>/dev/null | wc -l | string trim)
+            echo "  - "(basename $dir)" ($branch_count items)"
+        end
     end
     echo ""
     
-    read -P "⚠️  Delete ALL these directories? This cannot be undone! [y/N] " -n 1 confirm
+    read -P "⚠️  DELETE ALL of $worktrees_base? Type 'yes' to confirm: " confirm
     echo
     
-    if test "$confirm" = "y" -o "$confirm" = "Y"
-        for dir in $all_orphaned
-            echo "Removing $dir..."
-            rm -rf $dir
+    if test "$confirm" = "yes"
+        # First, try to prune git worktree registrations
+        echo "Step 1: Pruning git worktree registrations..."
+        set possible_repo_locations ~/Ethereum/clients ~/Projects ~
+        
+        for dir in $repo_dirs
+            set repo_name (basename $dir)
+            
+            # Try to find and prune the main repo
+            for location in $possible_repo_locations
+                if test -d $location/$repo_name/.git
+                    echo "  Pruning $repo_name at $location/$repo_name..."
+                    git -C $location/$repo_name worktree prune -v
+                    break
+                end
+            end
         end
-        echo "Done! Deleted "(count $all_orphaned)" directories."
+        
+        echo ""
+        echo "Step 2: Deleting worktree directories..."
+        for dir in $repo_dirs
+            if test -d $dir
+                echo "Removing $dir..."
+                rm -rf "$dir"
+                if test $status -eq 0
+                    echo "  ✓ Deleted"
+                else
+                    echo "  ✗ Failed to delete"
+                end
+            end
+        end
+        echo ""
+        echo "Done!"
     else
-        echo "Cancelled."
+        echo "Cancelled. (You must type 'yes' exactly)"
     end
 end
